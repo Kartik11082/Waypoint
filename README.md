@@ -1,138 +1,48 @@
 # Waypoint
 
-Waypoint is a daily geography game where players place world news events on a live map and score by distance accuracy.
-Waypoint stays technically interesting because one AI-generated story set powers all players through shared caching and deterministic scoring.
+A daily geography game: each day players get five real news stories, reveal up to three AI-written clues per story, drop a pin on a world map and score by how close they land to where the event happened.
 
-## How It Works
+**Context:** Personal / hackathon project · **Stack:** React, Vite, Leaflet, Python, FastAPI, Mangum, AWS Lambda, API Gateway, DynamoDB, S3, CloudFront, AWS Bedrock (Claude 3 Haiku), OpenRouter, NewsAPI, AWS SAM
 
-Players enter a name, play five rounds, reveal up to three clues per story, drop a pin, and submit a guess. The backend scores each guess with distance + clue penalties, stores results, and updates daily leaderboard and player stats.
+![Gameplay](assets/Gameplay.png)
 
-Each day, the backend pulls fresh headlines, filters geocodable stories, asks Bedrock to extract event location as a bounding box, and caches the final story set in DynamoDB. The frontend reads the same daily set for everyone, so one generation pass serves all sessions.
+## Summary
+- A news-based guessing game needs fresh stories every day, an accurate location for each one and fair scoring, without paying for an AI call on every visit.
+- Build the game and a serverless backend that builds one story set per day and serves it to every player.
+- Built a FastAPI backend that runs on Lambda through Mangum. It pulls headlines from NewsAPI, pre-filters them for stories with a clear location, uses an LLM (Bedrock or OpenRouter) to extract each event's location as a bounding box and write clues, and caches the daily set in DynamoDB with conditional writes. The React front end is served from S3 through CloudFront, and the whole stack is defined in one SAM template.
+- A deployable game with five daily rounds, a 60-second timer, distance-based scoring, a daily leaderboard, player stats and a shared pin map, deployed and torn down with one script each.
 
-## Architecture
+## How it works
+- Daily build: NewsAPI headlines -> geocodable pre-filter -> LLM extracts a bounding box -> LLM writes three clues -> cached in DynamoDB `waypoint-cache`. One build serves every player that day.
+- Cache writes use a DynamoDB condition (`attribute_not_exists`), so concurrent cold starts cannot overwrite a day's story set once it is saved.
+- Scoring: `5000 * exp(-distance_km / 2000) * clue multiplier * time multiplier`. Distance is measured to the nearest edge of the event's bounding box, so a guess inside the region scores full distance credit. Using 2 or 3 clues multiplies the score by 0.70 or 0.45; answering in under 15 or 30 seconds adds 10% or 5%.
+- Results, leaderboard rows and player history go to DynamoDB `waypoint-data`. Players are keyed by a device hash: client fingerprint header plus IP when a fingerprint is sent, otherwise IP plus user agent.
+- CloudFront routes `/api/*` to API Gateway and Lambda, and everything else to the S3 bucket.
 
-```text
-Browser
-  |
-  v
-CloudFront
-  |--------------------------> S3 (frontend static files)
-  |
-  +--------------------------> API Gateway (HTTP API)
-                                   |
-                                   v
-                           Lambda (FastAPI + Mangum)
-                                   |
-                 +-----------------+------------------+
-                 v                                    v
-      DynamoDB: waypoint-cache               DynamoDB: waypoint-data
-
-EventBridge (optional schedule) ---> Lambda warmer (optional)
+## Layout
+```
+backend/main.py          FastAPI app, rate limiting, router registration, Lambda handler
+backend/routers/         stories, clues, score, leaderboard, stats, meta, wireroom (shared pin map)
+backend/services/        news.py (NewsAPI), geo.py (bounding boxes), llm.py (Bedrock/OpenRouter), cache.py (DynamoDB)
+backend/database.py      DynamoDB reads and writes for game data
+frontend/src/            screens (Splash, Game, Result, Final, Stats), components (MapView, CluePanel, TimerBar, Leaderboard), hooks
+template.yaml            SAM stack: two DynamoDB tables, Lambda, HTTP API, S3, CloudFront
+scripts/                 deploy, destroy, update-backend, logs
 ```
 
-Browser renders the React app and calls `/api/*`; CloudFront routes static files to S3 and API traffic to API Gateway.
-CloudFront serves cached static assets globally.
-S3 stores the built frontend bundle.
-API Gateway forwards HTTP requests to Lambda.
-Lambda runs FastAPI routes, scoring logic, AI calls, and cache orchestration.
-DynamoDB `waypoint-cache` stores daily stories, clues, and meta caches.
-DynamoDB `waypoint-data` stores leaderboard rows, history, and aggregate game data.
-EventBridge can trigger an optional warmer to prefill caches before peak traffic.
-
-## Stack
-
-| Layer    | Service                    | Why                                                         |
-| -------- | -------------------------- | ----------------------------------------------------------- |
-| Frontend | React + Vite               | Fast local iteration and small production bundle            |
-| CDN      | CloudFront                 | Global delivery and API/static path routing                 |
-| Backend  | Lambda + FastAPI           | Scale-to-zero HTTP backend with simple Python routing       |
-| Database | DynamoDB                   | Serverless key-value access with low ops overhead           |
-| AI       | AWS Bedrock (Claude Haiku) | Low-latency location extraction and clue generation         |
-| IaC      | AWS SAM                    | Repeatable deploys, IAM wiring, and stack lifecycle control |
-
-## Key Engineering Decisions
-
-### Shared Cache
-
-DynamoDB replaces filesystem cache because Lambda instances do not share local disk state. Atomic cache writes prevent race conditions when multiple cold starts request the same daily build. Shared cache keeps Bedrock calls low, which cuts AI spend.
-
-### Location as Bounding Box
-
-A single coordinate fails for regional stories and multi-city events. Bounding boxes capture uncertainty and represent the real event footprint. Scoring uses distance to the box, so valid regional guesses score fairly.
-
-### Device Fingerprinting
-
-The backend combines client fingerprint header, IP, and user-agent signals into a stable device hash. That hash limits same-day abuse and anchors leaderboard identity across requests. It does not provide hard identity or strong anti-cheat guarantees.
-
-## Project Structure
-
-```text
-backend/
-  main.py                     # FastAPI app, middleware, router registration, Mangum handler
-  routers/
-    stories.py                # Daily story assembly and cache-backed story endpoints
-    clues.py                  # Clue generation and clue-cache endpoints
-    score.py                  # Haversine distance scoring endpoint
-    leaderboard.py            # Leaderboard submit/daily/me endpoints
-    stats.py                  # Player and global stats endpoints
-    meta.py                   # Public dashboard stats endpoint
-    wireroom.py               # Anonymous pin cloud endpoints
-  services/
-    cache.py                  # DynamoDB cache helpers and atomic cache writes
-    llm.py                    # Bedrock/OpenRouter client wrapper
-    news.py                   # NewsAPI fetch and article normalization
-    geo.py                    # Geocodable filtering and bbox extraction
-  database.py                 # DynamoDB read/write functions for game data
-  warmer.py                   # Optional daily cache warmer (only if schedule is enabled)
-
-frontend/src/
-  hooks/
-    useGame.js                # Game state machine and round flow
-    useTimer.js               # Round countdown control
-  screens/                    # Splash, Loading, Game, Result, Final, Stats views
-  components/                 # MapView, CluePanel, TimerBar, Leaderboard, UI parts
-  api/client.js               # HTTP calls and client-side meta caching
-```
-
-## Local Development
-
+## Run it
+Local runs need AWS credentials and the two DynamoDB tables (created by the deploy script).
 ```bash
-# Backend
+# Backend (port 8000)
 cd backend
-cp .env.example .env
+cp .env.example .env    # NEWS_API_KEY, AWS_REGION, AI_PROVIDER (bedrock or openrouter), BEDROCK_MODEL_ID or OPENROUTER_API_KEY / OPENROUTER_MODEL
+pip install -r requirements.txt -r dev-requirements.txt
 uvicorn main:app --port 8000 --reload
 
-# Frontend
+# Frontend (port 5173)
 cd frontend
+cp .env.example .env    # VITE_API_URL=http://localhost:8000
 npm install
 npm run dev
 ```
-
-## Deploy
-
-```bash
-export NEWS_API_KEY=your_key
-./scripts/deploy.sh    # deploys everything
-./scripts/destroy.sh   # tears everything down
-```
-
-## Environment Variables
-
-| Variable         | Where to get it     | Required |
-| ---------------- | ------------------- | -------- |
-| NEWS_API_KEY     | https://newsapi.org | Yes      |
-| AWS_REGION       | Your AWS region     | Yes      |
-| BEDROCK_MODEL_ID | AWS Bedrock console | Yes      |
-| ALLOWED_ORIGINS  | Your CloudFront URL | Yes      |
-
-## Cost
-
-| Service    | Free Tier       | Typical Monthly |
-| ---------- | --------------- | --------------- |
-| Lambda     | 1M req/month    | $0              |
-| DynamoDB   | 25GB + 200M req | $0              |
-| CloudFront | 1TB transfer    | $0              |
-| S3         | 5GB storage     | $0              |
-| Bedrock    | None            | ~$0.50          |
-
-Total: ~$0.50/month
+Deploy to AWS with the SAM CLI installed: `export NEWS_API_KEY=<your-key>`, then `./scripts/deploy.sh`. `./scripts/destroy.sh` removes the stack. Table names can be overridden with `CACHE_TABLE` and `DATA_TABLE`.
