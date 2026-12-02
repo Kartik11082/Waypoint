@@ -1,5 +1,9 @@
 #!/bin/bash
 set -e
+
+export AWS_PROFILE="${AWS_PROFILE:-waypoint}"
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+
 read -p "Delete everything? (yes/no): " c
 [ "$c" != "yes" ] && exit 0
 

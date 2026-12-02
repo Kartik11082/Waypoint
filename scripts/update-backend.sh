@@ -1,6 +1,9 @@
 #!/bin/bash
 set -e
 
+export AWS_PROFILE="${AWS_PROFILE:-waypoint}"
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+
 SAM_BIN="${SAM_BIN:-sam}"
 if ! command -v "$SAM_BIN" >/dev/null 2>&1; then
   if command -v sam.cmd >/dev/null 2>&1; then

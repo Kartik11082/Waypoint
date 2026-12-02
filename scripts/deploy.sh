@@ -1,6 +1,9 @@
 #!/bin/bash
 set -e
 
+export AWS_PROFILE="${AWS_PROFILE:-waypoint}"
+export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+
 [ -z "$NEWS_API_KEY" ] && echo "ERROR: NEWS_API_KEY not set" && exit 1
 
 if command -v sam >/dev/null 2>&1; then
