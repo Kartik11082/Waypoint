@@ -170,7 +170,7 @@ app.add_middleware(
 
 @app.on_event("startup")
 def startup():
-    print(f"Clue service ready on :8003")
+    print("Clue service ready on :8003")
     print(f"STORY_SERVICE_URL={STORY_SERVICE_URL}  BEDROCK_MODEL_ID={BEDROCK_MODEL_ID}")
 
 

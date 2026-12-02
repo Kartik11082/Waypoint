@@ -1,7 +1,6 @@
 # ── main.py ──
 # Role: Entry point, middleware, and router registration for the FastAPI app.
 # Depends on: dotenv, fastapi, routers.*, database
-import os
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
@@ -13,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 load_dotenv(find_dotenv(usecwd=True))
 
-from routers import clues, leaderboard, score, stories, stats, wireroom
+from routers import clues, leaderboard, score, stats, stories, wireroom
 from routers.meta import router as meta_router
 
 # ── Rate limiting state ─────────────────────────────────
@@ -43,7 +42,7 @@ app = FastAPI(lifespan=lifespan)
 # ── CORS ────────────────────────────────────────────────
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],    # tighten after first deploy
+    allow_origins=["*"],  # tighten after first deploy
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "X-Device-Fingerprint"],
 )
@@ -91,4 +90,5 @@ def health():
 # Lambda handler — Mangum wraps FastAPI for AWS Lambda
 # lifespan="off" because Lambda manages its own lifecycle
 from mangum import Mangum
+
 handler = Mangum(app, lifespan="off")

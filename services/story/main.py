@@ -284,7 +284,7 @@ app.add_middleware(
 @app.on_event("startup")
 def startup():
     key_display = "***" + NEWS_API_KEY[-4:] if len(NEWS_API_KEY) > 4 else "(EMPTY)"
-    print(f"Story service ready on :8002")
+    print("Story service ready on :8002")
     print(f"NEWS_API_KEY={key_display}  BEDROCK_MODEL_ID={BEDROCK_MODEL_ID}")
 
 
